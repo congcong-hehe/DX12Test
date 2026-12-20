@@ -1,0 +1,79 @@
+#pragma once
+
+#include <windows.h>
+#include <d3d12.h>
+#include <directx/d3dx12.h>
+#include <dxgi1_5.h>
+#include <wrl/client.h>
+#include <cstdint>
+
+using Microsoft::WRL::ComPtr;
+
+// D3D12 测试基类：封装设备/交换链/RTV/命令对象/围栏/窗口循环
+// 每个 case 子类化，只需实现 CreateContent / RecordContent / OnResizeContent
+class D3D12Base {
+public:
+    static constexpr UINT kFrameCount = 2;   // 双缓冲
+
+    // 创建窗口并进入消息循环（阻塞），返回进程退出码
+    int Run(HINSTANCE hInstance, const wchar_t* title, uint32_t width, uint32_t height);
+    void Shutdown();
+
+protected:
+    // ---- 子类接口 ----
+    virtual bool CreateContent() = 0;                    // 创建根签名/PSO/资源
+    virtual void RecordContent(ID3D12GraphicsCommandList* cmdList) = 0; // 记录绘制命令
+    virtual void OnResizeContent(uint32_t width, uint32_t height) {}
+
+    // ---- 通用 helper ----
+    static ComPtr<ID3DBlob> CompileShader(const char* source, const char* entry, const char* target);
+    // 编译 exe 同目录下的 shader 文件（CMake 已拷贝到 exe 旁），改 shader 无需重编译
+    static ComPtr<ID3DBlob> CompileShaderFile(const wchar_t* filename, const char* entry, const char* target);
+    static void LogError(const char* msg);
+    static void LogErrorW(const wchar_t* msg);
+    // 带 HRESULT 的错误输出：弹窗 + 写入 exe 旁的 error.log（方便无头排查）
+    static void LogErrorHr(const char* msg, HRESULT hr);
+    bool CreateUploadBuffer(const void* data, UINT64 sizeInBytes, ComPtr<ID3D12Resource>& out);
+    // 初始化阶段：数据拷贝到默认堆资源并转换到目标状态（阻塞等待 GPU 完成）
+    bool UploadBufferData(const void* data, UINT64 sizeInBytes,
+                          ID3D12Resource* destResource, D3D12_RESOURCE_STATES destState);
+    void WaitForGpu();
+    D3D12_CPU_DESCRIPTOR_HANDLE RtvHandle(UINT index) const;
+
+    // ---- 供子类访问 ----
+    ComPtr<ID3D12Device>  m_device;
+    ComPtr<ID3D12CommandQueue> m_cmdQueue;
+    ComPtr<ID3D12CommandAllocator> m_cmdAllocators[kFrameCount];
+    ComPtr<ID3D12GraphicsCommandList> m_cmdList;
+    ComPtr<IDXGISwapChain3> m_swapChain;
+    ComPtr<ID3D12DescriptorHeap> m_rtvHeap;
+    ComPtr<ID3D12Fence> m_fence;
+    HANDLE m_fenceEvent = nullptr;
+    ComPtr<ID3D12Resource> m_backBuffers[kFrameCount];
+
+    UINT   m_rtvDescriptorSize = 0;
+    UINT   m_frameIndex        = 0;
+    UINT64 m_fenceValue        = 0;
+    UINT64 m_fenceValues[kFrameCount] = {};
+    uint32_t m_width  = 0;
+    uint32_t m_height = 0;
+    D3D12_VIEWPORT m_viewport{};
+    D3D12_RECT     m_scissor{};
+    float m_clearColor[4] = { 0.02f, 0.02f, 0.05f, 1.0f };
+
+private:
+    static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam);
+
+    bool Init(HWND hwnd, uint32_t width, uint32_t height);
+    bool CreateDevice();
+    bool CreateSwapChain();
+    bool CreateRtvHeap();
+    bool CreateRtvViews();
+    bool CreateSyncObjects();
+    void Render();
+    void OnResize(uint32_t width, uint32_t height);
+
+    HWND m_hwnd = nullptr;
+    ComPtr<IDXGIFactory5> m_factory;
+    BOOL m_allowTearing = FALSE;
+};

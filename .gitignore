@@ -1,0 +1,23 @@
+# ---- VS / CMake 构建产物（统一输出到 build/）----
+build/*
+!build/capture.ps1        # 调试截图脚本，入库
+.vs/
+*.user
+*.suo
+*.vcxproj*
+*.sln
+CMakeFiles/
+CMakeCache.txt
+cmake_install.cmake
+x64/
+Win32/
+Debug/
+Release/
+
+
+# ---- 运行时产物 ----
+*.log
+
+# ---- 系统文件 ----
+Thumbs.db
+Desktop.ini
