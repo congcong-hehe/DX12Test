@@ -1,8 +1,11 @@
 #include "dx12_base.h"
 
 #include <directx/d3dx12.h>
+#include <wincodec.h>
+#include <shellapi.h>
 #include <cstring>
 #include <cstdio>
+#include <cstdlib>
 #include <string>
 #include <vector>
 
@@ -11,6 +14,8 @@
 // ---------------------------------------------------------------------------
 
 int D3D12Base::Run(HINSTANCE hInstance, const wchar_t* title, uint32_t width, uint32_t height) {
+    ParseCommandLine();
+
     // 高 DPI 感知，避免窗口内容模糊（Win10 1703+）
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
 
@@ -44,7 +49,7 @@ int D3D12Base::Run(HINSTANCE hInstance, const wchar_t* title, uint32_t width, ui
 
     // 渲染循环：有消息处理消息，空闲时持续渲染
     MSG msg = {};
-    while (msg.message != WM_QUIT) {
+    while (msg.message != WM_QUIT && !m_quitRequested) {
         if (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) {
             TranslateMessage(&msg);
             DispatchMessageW(&msg);
@@ -53,7 +58,27 @@ int D3D12Base::Run(HINSTANCE hInstance, const wchar_t* title, uint32_t width, ui
         }
     }
     Shutdown();
-    return 0;
+    return m_exitCode;
+}
+
+// 解析命令行：--frames N（渲染 N 帧后退出）、--screenshot <png>（保存最后一帧）
+void D3D12Base::ParseCommandLine() {
+    int argc = 0;
+    LPWSTR* argv = CommandLineToArgvW(GetCommandLineW(), &argc);
+    if (!argv) {
+        return;
+    }
+    for (int i = 1; i < argc; ++i) {
+        if (wcscmp(argv[i], L"--frames") == 0 && i + 1 < argc) {
+            m_maxFrames = (UINT)_wtoi(argv[++i]);
+        } else if (wcscmp(argv[i], L"--screenshot") == 0 && i + 1 < argc) {
+            m_screenshotPath = argv[++i];
+        }
+    }
+    LocalFree(argv);
+    if (!m_screenshotPath.empty() && m_maxFrames == 0) {
+        m_maxFrames = 1; // 只给 --screenshot 时默认渲染 1 帧
+    }
 }
 
 void D3D12Base::Shutdown() {
@@ -288,9 +313,51 @@ void D3D12Base::Render() {
     // 子类绘制
     RecordContent(m_cmdList.Get());
 
-    // 后备缓冲：RENDER_TARGET -> PRESENT
+    // 如果是最后一帧且要求截图：把后备缓冲拷到 readback 缓冲
+    const bool capture = (m_maxFrames > 0 && m_renderedFrames + 1 == m_maxFrames &&
+                          !m_screenshotPath.empty());
+    ComPtr<ID3D12Resource> readback;
+    D3D12_PLACED_SUBRESOURCE_FOOTPRINT footprint = {};
+    UINT captureWidth = 0, captureHeight = 0;
+    if (capture) {
+        const D3D12_RESOURCE_DESC bbDesc = backBuffer->GetDesc();
+        captureWidth  = (UINT)bbDesc.Width;
+        captureHeight = bbDesc.Height;
+
+        UINT numRows = 0;
+        UINT64 rowSize = 0, totalBytes = 0;
+        m_device->GetCopyableFootprints(&bbDesc, 0, 1, 0, &footprint, &numRows, &rowSize, &totalBytes);
+
+        const auto rbHeap = CD3DX12_HEAP_PROPERTIES(D3D12_HEAP_TYPE_READBACK);
+        const auto rbDesc = CD3DX12_RESOURCE_DESC::Buffer(totalBytes);
+        HRESULT hr = m_device->CreateCommittedResource(&rbHeap, D3D12_HEAP_FLAG_NONE, &rbDesc,
+                D3D12_RESOURCE_STATE_COPY_DEST, nullptr, IID_PPV_ARGS(&readback));
+        if (FAILED(hr)) {
+            LogErrorHr("CreateCommittedResource (readback) failed", hr);
+            m_exitCode = 1;
+        } else {
+            TransitionResource(m_cmdList.Get(), backBuffer,
+                D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_COPY_SOURCE);
+
+            D3D12_TEXTURE_COPY_LOCATION dst = {};
+            dst.pResource       = readback.Get();
+            dst.Type            = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
+            dst.PlacedFootprint = footprint;
+
+            D3D12_TEXTURE_COPY_LOCATION src = {};
+            src.pResource        = backBuffer;
+            src.Type             = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
+            src.SubresourceIndex = 0;
+            m_cmdList->CopyTextureRegion(&dst, 0, 0, 0, &src, nullptr);
+        }
+    }
+
+    // 后备缓冲：RENDER_TARGET -> PRESENT（截图时先经 COPY_SOURCE 再转 PRESENT）
+    D3D12_RESOURCE_STATES currentState = capture && readback
+        ? D3D12_RESOURCE_STATE_COPY_SOURCE
+        : D3D12_RESOURCE_STATE_RENDER_TARGET;
     barrier = CD3DX12_RESOURCE_BARRIER::Transition(
-        backBuffer, D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_PRESENT);
+        backBuffer, currentState, D3D12_RESOURCE_STATE_PRESENT);
     m_cmdList->ResourceBarrier(1, &barrier);
     m_cmdList->Close();
 
@@ -304,7 +371,101 @@ void D3D12Base::Render() {
     m_fenceValues[m_frameIndex] = ++m_fenceValue;
     m_cmdQueue->Signal(m_fence.Get(), m_fenceValue);
 
+    ++m_renderedFrames;
+
+    if (capture && readback) {
+        WaitForGpu();
+        if (!SavePngFromReadback(readback.Get(), footprint, captureWidth, captureHeight, m_screenshotPath)) {
+            m_exitCode = 1;
+        }
+    }
+    if (m_maxFrames > 0 && m_renderedFrames >= m_maxFrames) {
+        m_quitRequested = true;
+    }
+
     m_frameIndex = m_swapChain->GetCurrentBackBufferIndex();
+}
+
+// readback 缓冲（RGBA8 后备缓冲）→ PNG（WIC 编码）
+bool D3D12Base::SavePngFromReadback(ID3D12Resource* readback,
+                                    const D3D12_PLACED_SUBRESOURCE_FOOTPRINT& footprint,
+                                    UINT width, UINT height, const std::wstring& path) {
+    void* mapped = nullptr;
+    HRESULT hr = readback->Map(0, nullptr, &mapped);
+    if (FAILED(hr)) {
+        LogErrorHr("Map (readback) failed", hr);
+        return false;
+    }
+    const UINT rowPitch = footprint.Footprint.RowPitch;
+    std::vector<uint8_t> pixels((size_t)width * height * 4);
+    const uint8_t* src = static_cast<const uint8_t*>(mapped) + footprint.Offset;
+    for (UINT y = 0; y < height; ++y) {
+        memcpy(pixels.data() + (size_t)y * width * 4, src + (size_t)y * rowPitch, (size_t)width * 4);
+    }
+    readback->Unmap(0, nullptr);
+
+    const HRESULT hrCo = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+    bool ok = false;
+    do {
+        ComPtr<IWICImagingFactory> factory;
+        hr = CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER,
+                              IID_PPV_ARGS(&factory));
+        if (FAILED(hr)) {
+            LogErrorHr("CoCreateInstance(WICImagingFactory) failed", hr);
+            break;
+        }
+        ComPtr<IWICStream> stream;
+        hr = factory->CreateStream(&stream);
+        if (SUCCEEDED(hr)) hr = stream->InitializeFromFilename(path.c_str(), GENERIC_WRITE);
+        if (FAILED(hr)) {
+            LogErrorHr("WIC InitializeFromFilename failed", hr);
+            break;
+        }
+        ComPtr<IWICBitmapEncoder> encoder;
+        hr = factory->CreateEncoder(GUID_ContainerFormatPng, nullptr, &encoder);
+        if (SUCCEEDED(hr)) hr = encoder->Initialize(stream.Get(), WICBitmapEncoderNoCache);
+        if (FAILED(hr)) {
+            LogErrorHr("WIC CreateEncoder(PNG) failed", hr);
+            break;
+        }
+        ComPtr<IWICBitmapFrameEncode> frame;
+        ComPtr<IPropertyBag2> props;
+        hr = encoder->CreateNewFrame(&frame, &props);
+        if (SUCCEEDED(hr)) hr = frame->Initialize(props.Get());
+        if (SUCCEEDED(hr)) hr = frame->SetSize(width, height);
+        if (FAILED(hr)) {
+            LogErrorHr("WIC frame init failed", hr);
+            break;
+        }
+        WICPixelFormatGUID pixelFormat = GUID_WICPixelFormat32bppRGBA;
+        hr = frame->SetPixelFormat(&pixelFormat);
+        if (FAILED(hr)) {
+            LogErrorHr("WIC SetPixelFormat failed", hr);
+            break;
+        }
+        if (IsEqualGUID(pixelFormat, GUID_WICPixelFormat32bppBGRA)) {
+            for (size_t i = 0; i + 3 < pixels.size(); i += 4) {
+                const uint8_t r = pixels[i];
+                pixels[i] = pixels[i + 2];
+                pixels[i + 2] = r;
+            }
+        } else if (!IsEqualGUID(pixelFormat, GUID_WICPixelFormat32bppRGBA)) {
+            LogError("WIC PNG unsupported pixel format");
+            break;
+        }
+        hr = frame->WritePixels(height, width * 4, (UINT)pixels.size(), pixels.data());
+        if (SUCCEEDED(hr)) hr = frame->Commit();
+        if (SUCCEEDED(hr)) hr = encoder->Commit();
+        if (FAILED(hr)) {
+            LogErrorHr("WIC WritePixels/Commit failed", hr);
+            break;
+        }
+        ok = true;
+    } while (false);
+    if (SUCCEEDED(hrCo)) {
+        CoUninitialize();
+    }
+    return ok;
 }
 
 // ---------------------------------------------------------------------------

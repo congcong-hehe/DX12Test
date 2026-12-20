@@ -19,6 +19,18 @@ cmake --build build --config Debug
 - exe 和 shader 都在 `build/Debug/`
 - 改 shader 不用重编 C++（运行时加载），但需重新 build 一次把 shader 拷到 exe 旁
 
+## Test
+
+回归测试：运行每个 case 渲染 2 帧并截图，与 `tests/golden/<Case>.png` 逐像素比对（RGB 容差 2/255）：
+
+```powershell
+powershell.exe -ExecutionPolicy Bypass -File tests/run_regression.ps1
+powershell.exe -ExecutionPolicy Bypass -File tests/run_regression.ps1 -Config Release
+powershell.exe -ExecutionPolicy Bypass -File tests/run_regression.ps1 -UpdateGolden  # 重新生成 golden
+```
+
+每个 exe 支持 `--frames N`（渲染 N 帧后退出）和 `--screenshot <png>`（保存最后一帧）。
+
 ## Plan
 
 **Front end**

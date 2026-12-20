@@ -25,7 +25,7 @@ if(MSVC)
     target_compile_options(Dx12Base PUBLIC /W4 /utf-8)
 endif()
 
-target_link_libraries(Dx12Base PUBLIC d3d12 dxgi dxcompiler dxguid)
+target_link_libraries(Dx12Base PUBLIC d3d12 dxgi dxcompiler dxguid windowscodecs shell32 ole32)
 
 # DXC 运行时 DLL（dxcompiler.dll + dxil.dll）由 Windows SDK 提供，拷到 exe 旁
 set(DXC_BIN_DIR "C:/Program Files (x86)/Windows Kits/10/bin/${CMAKE_VS_WINDOWS_TARGET_PLATFORM_VERSION}/x64")

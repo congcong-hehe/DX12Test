@@ -8,6 +8,7 @@
 #include <wrl/client.h>
 #include <chrono>
 #include <cstdint>
+#include <string>
 
 using Microsoft::WRL::ComPtr;
 
@@ -105,11 +106,21 @@ private:
     bool CreateRtvHeap();
     bool CreateRtvViews();
     bool CreateSyncObjects();
+    void ParseCommandLine();
     void Render();
     void OnResize(uint32_t width, uint32_t height);
+    bool SavePngFromReadback(ID3D12Resource* readback,
+                             const D3D12_PLACED_SUBRESOURCE_FOOTPRINT& footprint,
+                             UINT width, UINT height, const std::wstring& path);
 
     HWND m_hwnd = nullptr;
     ComPtr<IDXGIFactory5> m_factory;
     BOOL m_allowTearing = FALSE;
     std::chrono::steady_clock::time_point m_lastUpdateTime{};
+    // 命令行：--frames N 渲染 N 帧后退出；--screenshot <png> 把最后一帧存成 PNG
+    UINT m_maxFrames = 0;
+    UINT m_renderedFrames = 0;
+    std::wstring m_screenshotPath;
+    bool m_quitRequested = false;
+    int m_exitCode = 0;
 };
