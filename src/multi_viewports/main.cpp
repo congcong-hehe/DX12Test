@@ -127,8 +127,8 @@ private:
     }
 
     bool CreateGraphicsPso() {
-        ComPtr<ID3DBlob> vs = CompileShaderFile(L"MultiViewports.hlsl", "VSMain", "vs_5_0");
-        ComPtr<ID3DBlob> ps = CompileShaderFile(L"MultiViewports.hlsl", "PSMain", "ps_5_0");
+        ComPtr<IDxcBlob> vs = CompileShaderFile(L"MultiViewports.hlsl", "VSMain", "vs_6_0");
+        ComPtr<IDxcBlob> ps = CompileShaderFile(L"MultiViewports.hlsl", "PSMain", "ps_6_0");
         if (!vs || !ps) {
             return false;
         }
@@ -140,7 +140,7 @@ private:
         };
         // 默认 blend + BACK 剔除，无深度/模板
         const auto psod = MakeGraphicsPsoDesc(m_rootSig.Get(),
-            CD3DX12_SHADER_BYTECODE(vs.Get()), CD3DX12_SHADER_BYTECODE(ps.Get()),
+            ShaderBytecode(vs.Get()), ShaderBytecode(ps.Get()),
             layout, _countof(layout));
         return CreateGraphicsPsoFromDesc(psod, m_pso);
     }

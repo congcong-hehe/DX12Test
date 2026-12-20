@@ -72,8 +72,8 @@ private:
     }
 
     bool CreatePipeline() {
-        ComPtr<ID3DBlob> vs = CompileShaderFile(L"DrawInstanced.hlsl", "VSMain", "vs_5_0");
-        ComPtr<ID3DBlob> ps = CompileShaderFile(L"DrawInstanced.hlsl", "PSMain", "ps_5_0");
+        ComPtr<IDxcBlob> vs = CompileShaderFile(L"DrawInstanced.hlsl", "VSMain", "vs_6_0");
+        ComPtr<IDxcBlob> ps = CompileShaderFile(L"DrawInstanced.hlsl", "PSMain", "ps_6_0");
         if (!vs || !ps) {
             return false;
         }
@@ -83,7 +83,7 @@ private:
             { "POSITION", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, 0, D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0 },
         };
         const auto psod = MakeGraphicsPsoDesc(m_rootSig.Get(),
-            CD3DX12_SHADER_BYTECODE(vs.Get()), CD3DX12_SHADER_BYTECODE(ps.Get()),
+            ShaderBytecode(vs.Get()), ShaderBytecode(ps.Get()),
             layout, _countof(layout));
         return CreateGraphicsPsoFromDesc(psod, m_pso);
     }

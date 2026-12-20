@@ -25,11 +25,22 @@ if(MSVC)
     target_compile_options(Dx12Base PUBLIC /W4 /utf-8)
 endif()
 
-target_link_libraries(Dx12Base PUBLIC d3d12 dxgi d3dcompiler dxguid)
+target_link_libraries(Dx12Base PUBLIC d3d12 dxgi dxcompiler dxguid)
+
+# DXC 运行时 DLL（dxcompiler.dll + dxil.dll）由 Windows SDK 提供，拷到 exe 旁
+set(DXC_BIN_DIR "C:/Program Files (x86)/Windows Kits/10/bin/${CMAKE_VS_WINDOWS_TARGET_PLATFORM_VERSION}/x64")
+if(NOT EXISTS "${DXC_BIN_DIR}/dxcompiler.dll" OR NOT EXISTS "${DXC_BIN_DIR}/dxil.dll")
+    file(GLOB _dxc_bin_dirs "C:/Program Files (x86)/Windows Kits/10/bin/10.0.*/x64")
+    list(SORT _dxc_bin_dirs)
+    list(POP_BACK _dxc_bin_dirs DXC_BIN_DIR)
+endif()
+if(NOT EXISTS "${DXC_BIN_DIR}/dxcompiler.dll" OR NOT EXISTS "${DXC_BIN_DIR}/dxil.dll")
+    message(FATAL_ERROR "dxcompiler.dll / dxil.dll not found in Windows SDK")
+endif()
 
 # ---- 各 API 测试 case ----
 # 约定：src/<name>/main.cpp + shader.hlsl + README.md，shader 由 CMake 拷到 exe 旁，
-# 运行时 D3DCompileFromFile 加载（改 shader 无需重编译）
+# 运行时用 DXC 加载（改 shader 无需重编译）
 function(dx12_test_case NAME DIR)
     add_executable(${NAME} WIN32 src/${DIR}/main.cpp)
     target_link_libraries(${NAME} PRIVATE Dx12Base)
@@ -37,7 +48,11 @@ function(dx12_test_case NAME DIR)
     add_custom_command(TARGET ${NAME} POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E copy_if_different
             ${CMAKE_CURRENT_SOURCE_DIR}/src/${DIR}/shader.hlsl
-            $<TARGET_FILE_DIR:${NAME}>/${NAME}.hlsl)
+            $<TARGET_FILE_DIR:${NAME}>/${NAME}.hlsl
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            "${DXC_BIN_DIR}/dxcompiler.dll" "$<TARGET_FILE_DIR:${NAME}>/dxcompiler.dll"
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            "${DXC_BIN_DIR}/dxil.dll" "$<TARGET_FILE_DIR:${NAME}>/dxil.dll")
 endfunction()
 
 dx12_test_case(Triangle triangle)

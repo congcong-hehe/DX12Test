@@ -1,9 +1,10 @@
 #include "dx12_base.h"
 
 #include <directx/d3dx12.h>
-#include <d3dcompiler.h>
 #include <cstring>
 #include <cstdio>
+#include <string>
+#include <vector>
 
 // ---------------------------------------------------------------------------
 // 初始化
@@ -509,28 +510,86 @@ bool D3D12Base::UploadBufferData(const void* data, UINT64 sizeInBytes,
     return true;
 }
 
-// 运行时编译内嵌 HLSL
-ComPtr<ID3DBlob> D3D12Base::CompileShader(const char* source, const char* entry, const char* target) {
-    UINT flags = 0;
-#if defined(_DEBUG)
-    flags |= D3DCOMPILE_DEBUG | D3DCOMPILE_SKIP_OPTIMIZATION;
-#endif
-    ComPtr<ID3DBlob> blob, error;
-    HRESULT hr = D3DCompile(source, strlen(source), nullptr, nullptr, nullptr,
-                            entry, target, flags, 0, &blob, &error);
+// DXC 编译：source（UTF-8 字节）→ entry / target（如 "VSMain" / "vs_6_0"）
+ComPtr<IDxcBlob> D3D12Base::CompileShaderDxc(const void* source, SIZE_T size,
+                                             const char* entry, const char* target) {
+    ComPtr<IDxcUtils> utils;
+    ComPtr<IDxcCompiler3> compiler;
+    HRESULT hr = DxcCreateInstance(CLSID_DxcUtils, IID_PPV_ARGS(&utils));
+    if (SUCCEEDED(hr)) {
+        hr = DxcCreateInstance(CLSID_DxcCompiler, IID_PPV_ARGS(&compiler));
+    }
     if (FAILED(hr)) {
-        if (error) {
-            LogError(static_cast<const char*>(error->GetBufferPointer()));
+        LogErrorHr("DxcCreateInstance failed (dxcompiler.dll missing?)", hr);
+        return nullptr;
+    }
+
+    auto toWide = [](const char* s) {
+        std::wstring w;
+        const int len = MultiByteToWideChar(CP_UTF8, 0, s, -1, nullptr, 0);
+        if (len > 0) {
+            w.resize((size_t)len);
+            MultiByteToWideChar(CP_UTF8, 0, s, -1, w.data(), len);
+            w.pop_back(); // 去掉结尾 '\0'
+        }
+        return w;
+    };
+    const std::wstring entryW  = toWide(entry);
+    const std::wstring targetW = toWide(target);
+
+    std::vector<LPCWSTR> args = { L"-E", entryW.c_str(), L"-T", targetW.c_str() };
+#if defined(_DEBUG)
+    // 对齐原先 fxc 的 DEBUG 选项：嵌入调试信息、关闭优化
+    args.push_back(L"-Zi");
+    args.push_back(L"-Qembed_debug");
+    args.push_back(L"-Od");
+#endif
+
+    ComPtr<IDxcIncludeHandler> includeHandler;
+    utils->CreateDefaultIncludeHandler(&includeHandler);
+
+    DxcBuffer src = {};
+    src.Ptr      = source;
+    src.Size     = size;
+    src.Encoding = DXC_CP_UTF8;
+
+    ComPtr<IDxcResult> result;
+    hr = compiler->Compile(&src, args.data(), (UINT32)args.size(), includeHandler.Get(),
+                           IID_PPV_ARGS(&result));
+    if (FAILED(hr) || !result) {
+        LogErrorHr("IDxcCompiler3::Compile failed", hr);
+        return nullptr;
+    }
+
+    HRESULT status = E_FAIL;
+    result->GetStatus(&status);
+    ComPtr<IDxcBlobUtf8> errors;
+    result->GetOutput(DXC_OUT_ERRORS, IID_PPV_ARGS(&errors), nullptr);
+    if (FAILED(status)) {
+        if (errors && errors->GetStringLength() > 0) {
+            LogError(errors->GetStringPointer());
         } else {
-            LogError("D3DCompile failed");
+            LogError("DXC compile failed");
         }
         return nullptr;
     }
-    return blob;
+
+    ComPtr<IDxcBlob> object;
+    hr = result->GetOutput(DXC_OUT_OBJECT, IID_PPV_ARGS(&object), nullptr);
+    if (FAILED(hr) || !object) {
+        LogErrorHr("DXC GetOutput(DXC_OUT_OBJECT) failed", hr);
+        return nullptr;
+    }
+    return object;
+}
+
+// 运行时编译内嵌 HLSL
+ComPtr<IDxcBlob> D3D12Base::CompileShader(const char* source, const char* entry, const char* target) {
+    return CompileShaderDxc(source, strlen(source), entry, target);
 }
 
 // 编译 exe 同目录下的 shader 文件（由 CMake POST_BUILD 拷贝到 exe 旁）
-ComPtr<ID3DBlob> D3D12Base::CompileShaderFile(const wchar_t* filename, const char* entry, const char* target) {
+ComPtr<IDxcBlob> D3D12Base::CompileShaderFile(const wchar_t* filename, const char* entry, const char* target) {
     wchar_t path[MAX_PATH];
     GetModuleFileNameW(nullptr, path, MAX_PATH);
     wchar_t* slash = wcsrchr(path, L'\\');
@@ -539,23 +598,26 @@ ComPtr<ID3DBlob> D3D12Base::CompileShaderFile(const wchar_t* filename, const cha
         wcscat_s(path, filename);
     }
 
-    UINT flags = 0;
-#if defined(_DEBUG)
-    flags |= D3DCOMPILE_DEBUG | D3DCOMPILE_SKIP_OPTIMIZATION;
-#endif
-    ComPtr<ID3DBlob> blob, error;
-    HRESULT hr = D3DCompileFromFile(path, nullptr, D3D_COMPILE_STANDARD_FILE_INCLUDE,
-                                    entry, target, flags, 0, &blob, &error);
-    if (FAILED(hr)) {
-        if (error) {
-            LogError(static_cast<const char*>(error->GetBufferPointer()));
-        } else {
-            LogErrorW(path);
-            LogError("D3DCompileFromFile failed");
-        }
+    HANDLE file = CreateFileW(path, GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING,
+                              FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (file == INVALID_HANDLE_VALUE) {
+        LogErrorW(path);
+        LogError("shader file not found");
         return nullptr;
     }
-    return blob;
+    LARGE_INTEGER fileSize = {};
+    GetFileSizeEx(file, &fileSize);
+    std::string source((size_t)fileSize.QuadPart, '\0');
+    DWORD bytesRead = 0;
+    const BOOL ok = source.empty() ||
+        ReadFile(file, source.data(), (DWORD)source.size(), &bytesRead, nullptr);
+    CloseHandle(file);
+    if (!ok) {
+        LogErrorW(path);
+        LogError("ReadFile (shader) failed");
+        return nullptr;
+    }
+    return CompileShaderDxc(source.data(), source.size(), entry, target);
 }
 
 // 输出错误信息到调试器 + 弹窗

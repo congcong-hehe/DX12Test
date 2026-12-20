@@ -2,6 +2,7 @@
 
 #include <windows.h>
 #include <d3d12.h>
+#include <dxcapi.h>
 #include <directx/d3dx12.h>
 #include <dxgi1_5.h>
 #include <wrl/client.h>
@@ -26,9 +27,14 @@ protected:
     virtual void OnResizeContent(uint32_t width, uint32_t height) {}
 
     // ---- 通用 helper ----
-    static ComPtr<ID3DBlob> CompileShader(const char* source, const char* entry, const char* target);
+    // 用 DXC 编译（SM6.0+，产出 DXIL）
+    static ComPtr<IDxcBlob> CompileShader(const char* source, const char* entry, const char* target);
     // 编译 exe 同目录下的 shader 文件（CMake 已拷贝到 exe 旁），改 shader 无需重编译
-    static ComPtr<ID3DBlob> CompileShaderFile(const wchar_t* filename, const char* entry, const char* target);
+    static ComPtr<IDxcBlob> CompileShaderFile(const wchar_t* filename, const char* entry, const char* target);
+    // DXC 产物 → D3D12_SHADER_BYTECODE（不拷贝，生命周期跟随 blob）
+    static D3D12_SHADER_BYTECODE ShaderBytecode(IDxcBlob* blob) {
+        return { blob->GetBufferPointer(), blob->GetBufferSize() };
+    }
     static void LogError(const char* msg);
     static void LogErrorW(const wchar_t* msg);
     // 带 HRESULT 的错误输出：弹窗 + 写入 exe 旁的 error.log（方便无头排查）
@@ -85,6 +91,8 @@ protected:
 
 private:
     static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam);
+    static ComPtr<IDxcBlob> CompileShaderDxc(const void* source, SIZE_T size,
+                                             const char* entry, const char* target);
 
     bool Init(HWND hwnd, uint32_t width, uint32_t height);
     bool CreateDevice();

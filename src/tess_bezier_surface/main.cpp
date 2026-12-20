@@ -89,10 +89,10 @@ private:
     }
 
     bool CreateGraphicsPso() {
-        ComPtr<ID3DBlob> vs = CompileShaderFile(L"tess_bezier_surface.hlsl", "VSMain", "vs_5_0");
-        ComPtr<ID3DBlob> hs = CompileShaderFile(L"tess_bezier_surface.hlsl", "HSMain", "hs_5_0");
-        ComPtr<ID3DBlob> ds = CompileShaderFile(L"tess_bezier_surface.hlsl", "DSMain", "ds_5_0");
-        ComPtr<ID3DBlob> ps = CompileShaderFile(L"tess_bezier_surface.hlsl", "PSMain", "ps_5_0");
+        ComPtr<IDxcBlob> vs = CompileShaderFile(L"tess_bezier_surface.hlsl", "VSMain", "vs_6_0");
+        ComPtr<IDxcBlob> hs = CompileShaderFile(L"tess_bezier_surface.hlsl", "HSMain", "hs_6_0");
+        ComPtr<IDxcBlob> ds = CompileShaderFile(L"tess_bezier_surface.hlsl", "DSMain", "ds_6_0");
+        ComPtr<IDxcBlob> ps = CompileShaderFile(L"tess_bezier_surface.hlsl", "PSMain", "ps_6_0");
         if (!vs || !hs || !ds || !ps) {
             return false;
         }
@@ -103,10 +103,10 @@ private:
         // 默认 BACK 剔除 + 默认 CW 为正面（winding 与单三角形 patch 一致：
         // tessellator 输出域空间 CCW，视口 y 翻转后为屏幕 CW）
         auto psod = MakeGraphicsPsoDesc(m_rootSig.Get(),
-            CD3DX12_SHADER_BYTECODE(vs.Get()), CD3DX12_SHADER_BYTECODE(ps.Get()),
+            ShaderBytecode(vs.Get()), ShaderBytecode(ps.Get()),
             layout, _countof(layout));
-        psod.HS = CD3DX12_SHADER_BYTECODE(hs.Get());
-        psod.DS = CD3DX12_SHADER_BYTECODE(ds.Get());
+        psod.HS = ShaderBytecode(hs.Get());
+        psod.DS = ShaderBytecode(ds.Get());
         psod.PrimitiveTopologyType = D3D12_PRIMITIVE_TOPOLOGY_TYPE_PATCH; // tessellation 管线
         return CreateGraphicsPsoFromDesc(psod, m_pso);
     }
