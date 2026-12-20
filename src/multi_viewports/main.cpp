@@ -138,8 +138,8 @@ private:
     }
 
     bool CreateGraphicsPso() {
-        ComPtr<ID3DBlob> vs = CompileShaderFile(L"Viewports.hlsl", "VSMain", "vs_5_0");
-        ComPtr<ID3DBlob> ps = CompileShaderFile(L"Viewports.hlsl", "PSMain", "ps_5_0");
+        ComPtr<ID3DBlob> vs = CompileShaderFile(L"MultiViewports.hlsl", "VSMain", "vs_5_0");
+        ComPtr<ID3DBlob> ps = CompileShaderFile(L"MultiViewports.hlsl", "PSMain", "ps_5_0");
         if (!vs || !ps) {
             return false;
         }
