@@ -21,16 +21,18 @@ cmake --build build --config Debug
 
 ## Plan
 
-**管线与绑定**
+**Front end**
 - [x] [Triangle](src/triangle) — 最小绘制流程
 - [x] [DrawInstanced](src/draw_instanced) — 硬件实例化（StructuredBuffer + SV_InstanceID）
+- [x] [ExecuteIndirect](src/execute_indirect) — 间接绘制 + Compute Shader 剔除
 - [ ] Index buffer
-- [ ] Depth / stencil
-- [ ] Blend / alpha blending
-- [ ] Render to texture / MRT
-- [ ] MSAA
-- [ ] Root signature（root constants / root descriptor / static sampler）
-- [ ] Descriptor heap / bindless（SM6.6 dynamic resources）
+- [ ] Bundle
+- [ ] Predication
+- [ ] Render passes
+- [ ] Multi-thread
+- [ ] Swapchain tearing / HDR
+
+**Geometry**
 - [x] Tessellation
   - [x] [BezierSurface](src/tess_bezier_surface) — 双三次贝塞尔曲面细分
 - [ ] Geometry Shader
@@ -38,37 +40,41 @@ cmake --build build --config Debug
 - [ ] Mesh Shader
   - [ ] MS only
   - [ ] AS + MS
-- [ ] Ray tracing
-- [ ] Work Graphs
-- [ ] Bundle
 
-**资源与纹理**
+**Fragment / Rasterization**
+- [x] [MultiViewports](src/multi_viewports) — 一次 draw call 画 2×2 多视口
+- [ ] Depth / stencil
+- [ ] Blend / alpha blending
+- [ ] Render to texture / MRT
+- [ ] MSAA
+- [ ] Variable rate shading
+- [ ] Rasterizer ordered views
+- [ ] Conservative rasterization
+
+**Compute**
+- [ ] Compute Shader
+- [ ] Wave intrinsics
+- [ ] Work Graphs
+
+**Resource**
+- [ ] Root signature（root constants / root descriptor / static sampler）
+- [ ] Descriptor heap / bindless（SM6.6 dynamic resources）
 - [ ] Texture & sampler（2D / mipmap / filtering）
 - [ ] Cubemap / texture array / 3D texture
 - [ ] Readback buffer（GPU → CPU）
 - [ ] Placed / aliased resources
 - [ ] Sparse / tiled resources
+- [ ] Sampler feedback
 
-**计算与同步**
-- [x] [ExecuteIndirect](src/execute_indirect) — 间接绘制 + Compute Shader 剔除
-- [ ] Compute Shader
-- [ ] Predication
-- [ ] Wave intrinsics
-- [ ] Multi-thread
-- [ ] Multi-queue（async compute / copy queue）
+**Ray tracing**
+- [ ] Ray tracing
+
+**同步**
 - [ ] Barrier
 - [ ] Enhanced barrier
+- [ ] Multi-queue（async compute / copy queue）
 
-**光栅与高级特性**
-- [x] [MultiViewports](src/multi_viewports) — 一次 draw call 画 2×2 多视口
-- [ ] Render passes
-- [ ] Variable rate shading
-- [ ] Sampler feedback
-- [ ] Rasterizer ordered views
-- [ ] Conservative rasterization
-- [ ] Swapchain tearing / HDR
-
-**查询与调试**
+**Debug / Query**
 - [ ] Occlusion query
 - [ ] Timestamp query
 - [ ] Pipeline statistics query
