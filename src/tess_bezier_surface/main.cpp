@@ -153,5 +153,5 @@ private:
 
 int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE, LPSTR, int) {
     TessBezierSurfaceApp app;
-    return app.Run(hInstance, L"DX12 - Bicubic Bezier surface via tessellation", 1280, 720);
+    return app.Run(hInstance, L"DX12 - Bicubic Bezier surface via tessellation", 800, 600);
 }

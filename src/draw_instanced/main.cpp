@@ -172,5 +172,5 @@ private:
 
 int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE, LPSTR, int) {
     DrawInstancedApp app;
-    return app.Run(hInstance, L"DX12 - Draw Instanced (SV_InstanceID + StructuredBuffer)", 1280, 720);
+    return app.Run(hInstance, L"DX12 - Draw Instanced (SV_InstanceID + StructuredBuffer)", 800, 600);
 }

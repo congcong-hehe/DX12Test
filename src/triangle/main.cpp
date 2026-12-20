@@ -71,5 +71,5 @@ private:
 
 int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE, LPSTR, int) {
     TriangleApp app;
-    return app.Run(hInstance, L"DX12 - Triangle", 1280, 720);
+    return app.Run(hInstance, L"DX12 - Triangle", 800, 600);
 }

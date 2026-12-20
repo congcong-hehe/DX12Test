@@ -197,5 +197,5 @@ private:
 
 int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE, LPSTR, int) {
     ExecuteIndirectApp app;
-    return app.Run(hInstance, L"DX12 - ExecuteIndirect (CS culls, GPU binds VB)", 1280, 720);
+    return app.Run(hInstance, L"DX12 - ExecuteIndirect (CS culls, GPU binds VB)", 800, 600);
 }

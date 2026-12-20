@@ -223,5 +223,5 @@ private:
 
 int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE, LPSTR, int) {
     ViewportsApp app;
-    return app.Run(hInstance, L"DX12 - Multiple viewports (4 panes, 1 draw call)", 1280, 720);
+    return app.Run(hInstance, L"DX12 - Multiple viewports (4 panes, 1 draw call)", 800, 600);
 }
