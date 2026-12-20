@@ -49,9 +49,8 @@ public:
 
     void RecordContent(ID3D12GraphicsCommandList* cmdList) override {
         // 1) 命令缓冲回归可写状态（首帧为 no-op：上传时就是 UAV）
-        D3D12_RESOURCE_BARRIER toUav = CD3DX12_RESOURCE_BARRIER::Transition(m_argBuffer.Get(),
+        TransitionResource(cmdList, m_argBuffer.Get(),
             D3D12_RESOURCE_STATE_INDIRECT_ARGUMENT, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
-        cmdList->ResourceBarrier(1, &toUav);
 
         // 2) Compute pass：每线程一个 mesh，深度剔除后改自己的 InstanceCount。
         //    用 root UAV 绑定（传资源 GPU 地址即可，无需描述符堆/视图）
@@ -61,9 +60,8 @@ public:
         cmdList->Dispatch((kMeshes + 63) / 64, 1, 1);
 
         // 3) 命令缓冲交给 ExecuteIndirect 读
-        D3D12_RESOURCE_BARRIER toIndirect = CD3DX12_RESOURCE_BARRIER::Transition(m_argBuffer.Get(),
+        TransitionResource(cmdList, m_argBuffer.Get(),
             D3D12_RESOURCE_STATE_UNORDERED_ACCESS, D3D12_RESOURCE_STATE_INDIRECT_ARGUMENT);
-        cmdList->ResourceBarrier(1, &toIndirect);
 
         // 4) Graphics pass：10 条命令，每条自带该 mesh 的 VBV + DRAW 参数，
         //    不需要 IASetVertexBuffers——ExecuteIndirect 在 GPU 上切换 VB 绑定。
@@ -89,18 +87,7 @@ private:
         rsd.pParameters       = &param;
         rsd.NumStaticSamplers = 0;
         rsd.Flags             = D3D12_ROOT_SIGNATURE_FLAG_ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT;
-
-        ComPtr<ID3DBlob> signature, error;
-        if (FAILED(D3D12SerializeRootSignature(&rsd, D3D_ROOT_SIGNATURE_VERSION_1_0, &signature, &error))) {
-            LogError("D3D12SerializeRootSignature failed");
-            return false;
-        }
-        if (FAILED(m_device->CreateRootSignature(0,
-                signature->GetBufferPointer(), signature->GetBufferSize(), IID_PPV_ARGS(&m_rootSig)))) {
-            LogError("CreateRootSignature failed");
-            return false;
-        }
-        return true;
+        return CreateRootSignatureFromDesc(rsd, m_rootSig);
     }
 
     // 命令签名：每条命令 = VERTEX_BUFFER_VIEW（ExecuteIndirect 内绑定该 mesh
@@ -129,15 +116,7 @@ private:
         if (!cs) {
             return false;
         }
-
-        D3D12_COMPUTE_PIPELINE_STATE_DESC desc = {};
-        desc.pRootSignature = m_rootSig.Get();
-        desc.CS = CD3DX12_SHADER_BYTECODE(cs.Get());
-        if (FAILED(m_device->CreateComputePipelineState(&desc, IID_PPV_ARGS(&m_csPso)))) {
-            LogError("CreateComputePipelineState failed");
-            return false;
-        }
-        return true;
+        return CreateComputePsoFromDesc(m_rootSig.Get(), CD3DX12_SHADER_BYTECODE(cs.Get()), m_csPso);
     }
 
     bool CreateGraphicsPso() {
@@ -152,27 +131,10 @@ private:
             { "POSITION", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, 0,  D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0 },
             { "COLOR",    0, DXGI_FORMAT_R32G32B32_FLOAT, 0, 12, D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0 },
         };
-
-        D3D12_GRAPHICS_PIPELINE_STATE_DESC psod = {};
-        psod.pRootSignature = m_rootSig.Get();
-        psod.VS             = CD3DX12_SHADER_BYTECODE(vs.Get());
-        psod.PS             = CD3DX12_SHADER_BYTECODE(ps.Get());
-        psod.BlendState     = CD3DX12_BLEND_DESC(D3D12_DEFAULT);
-        psod.SampleMask     = UINT_MAX;
-        psod.RasterizerState = CD3DX12_RASTERIZER_DESC(D3D12_DEFAULT);
-        psod.DepthStencilState.DepthEnable   = FALSE;
-        psod.DepthStencilState.StencilEnable = FALSE;
-        psod.InputLayout      = { layout, _countof(layout) };
-        psod.PrimitiveTopologyType = D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;
-        psod.NumRenderTargets = 1;
-        psod.RTVFormats[0]    = DXGI_FORMAT_R8G8B8A8_UNORM;
-        psod.SampleDesc       = { 1, 0 };
-
-        if (FAILED(m_device->CreateGraphicsPipelineState(&psod, IID_PPV_ARGS(&m_pso)))) {
-            LogError("CreateGraphicsPipelineState failed");
-            return false;
-        }
-        return true;
+        const auto psod = MakeGraphicsPsoDesc(m_rootSig.Get(),
+            CD3DX12_SHADER_BYTECODE(vs.Get()), CD3DX12_SHADER_BYTECODE(ps.Get()),
+            layout, _countof(layout));
+        return CreateGraphicsPsoFromDesc(psod, m_pso);
     }
 
     bool CreateGpuBuffers() {
@@ -194,16 +156,8 @@ private:
                 vt.r = kPalette[i][0]; vt.g = kPalette[i][1]; vt.b = kPalette[i][2];
             }
         }
-        const auto heapProps = CD3DX12_HEAP_PROPERTIES(D3D12_HEAP_TYPE_DEFAULT);
-        auto resDesc = CD3DX12_RESOURCE_DESC::Buffer(verts.size() * vertexStride);
-        HRESULT hr = m_device->CreateCommittedResource(&heapProps, D3D12_HEAP_FLAG_NONE, &resDesc,
-                D3D12_RESOURCE_STATE_VERTEX_AND_CONSTANT_BUFFER, nullptr, IID_PPV_ARGS(&m_vertexBuffer));
-        if (FAILED(hr)) {
-            LogErrorHr("CreateCommittedResource (vertex buffer) failed", hr);
-            return false;
-        }
-        if (!UploadBufferData(verts.data(), verts.size() * vertexStride, m_vertexBuffer.Get(),
-                              D3D12_RESOURCE_STATE_VERTEX_AND_CONSTANT_BUFFER)) {
+        if (!CreateDefaultBuffer(verts.data(), verts.size() * vertexStride,
+                D3D12_RESOURCE_STATE_VERTEX_AND_CONSTANT_BUFFER, m_vertexBuffer)) {
             return false;
         }
 
@@ -225,16 +179,9 @@ private:
             cmds[i].draw.StartVertexLocation    = 0; // 区段内从 0 开始
             cmds[i].draw.StartInstanceLocation  = 0;
         }
-        resDesc = CD3DX12_RESOURCE_DESC::Buffer(kMeshes * commandStride,
-                                                D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
-        hr = m_device->CreateCommittedResource(&heapProps, D3D12_HEAP_FLAG_NONE, &resDesc,
-                D3D12_RESOURCE_STATE_COPY_DEST, nullptr, IID_PPV_ARGS(&m_argBuffer));
-        if (FAILED(hr)) {
-            LogErrorHr("CreateCommittedResource (command buffer) failed", hr);
-            return false;
-        }
-        if (!UploadBufferData(cmds.data(), kMeshes * commandStride, m_argBuffer.Get(),
-                              D3D12_RESOURCE_STATE_INDIRECT_ARGUMENT)) {
+        if (!CreateDefaultBuffer(cmds.data(), kMeshes * commandStride,
+                D3D12_RESOURCE_STATE_INDIRECT_ARGUMENT, m_argBuffer,
+                D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS)) {
             return false;
         }
         return true;

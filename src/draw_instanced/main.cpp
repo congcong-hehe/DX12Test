@@ -62,31 +62,13 @@ private:
         rsd.pParameters       = &param;
         rsd.NumStaticSamplers = 0;
         rsd.Flags             = D3D12_ROOT_SIGNATURE_FLAG_ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT;
-
-        ComPtr<ID3DBlob> signature, error;
-        if (FAILED(D3D12SerializeRootSignature(&rsd, D3D_ROOT_SIGNATURE_VERSION_1_0, &signature, &error))) {
-            LogError("D3D12SerializeRootSignature failed");
-            return false;
-        }
-        if (FAILED(m_device->CreateRootSignature(0,
-                signature->GetBufferPointer(), signature->GetBufferSize(), IID_PPV_ARGS(&m_rootSig)))) {
-            LogError("CreateRootSignature failed");
-            return false;
-        }
-        return true;
+        return CreateRootSignatureFromDesc(rsd, m_rootSig);
     }
 
     // GPU 可见的 CBV_SRV_UAV 描述符堆（Shader 可访问），放 SRV
     bool CreateSrvHeap() {
-        D3D12_DESCRIPTOR_HEAP_DESC hd = {};
-        hd.NumDescriptors = 1;
-        hd.Type           = D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;
-        hd.Flags          = D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE;  // 关键：GPU 可见
-        if (FAILED(m_device->CreateDescriptorHeap(&hd, IID_PPV_ARGS(&m_srvHeap)))) {
-            LogError("CreateDescriptorHeap (SRV) failed");
-            return false;
-        }
-        return true;
+        // shaderVisible = true：关键，GPU 可见
+        return CreateDescriptorHeap(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV, 1, true, m_srvHeap);
     }
 
     bool CreatePipeline() {
@@ -100,27 +82,10 @@ private:
         D3D12_INPUT_ELEMENT_DESC layout[] = {
             { "POSITION", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, 0, D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0 },
         };
-
-        D3D12_GRAPHICS_PIPELINE_STATE_DESC psod = {};
-        psod.pRootSignature = m_rootSig.Get();
-        psod.VS             = CD3DX12_SHADER_BYTECODE(vs.Get());
-        psod.PS             = CD3DX12_SHADER_BYTECODE(ps.Get());
-        psod.BlendState     = CD3DX12_BLEND_DESC(D3D12_DEFAULT);
-        psod.SampleMask     = UINT_MAX;
-        psod.RasterizerState = CD3DX12_RASTERIZER_DESC(D3D12_DEFAULT);
-        psod.DepthStencilState.DepthEnable   = FALSE;
-        psod.DepthStencilState.StencilEnable = FALSE;
-        psod.InputLayout      = { layout, _countof(layout) };
-        psod.PrimitiveTopologyType = D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;
-        psod.NumRenderTargets = 1;
-        psod.RTVFormats[0]    = DXGI_FORMAT_R8G8B8A8_UNORM;
-        psod.SampleDesc       = { 1, 0 };
-
-        if (FAILED(m_device->CreateGraphicsPipelineState(&psod, IID_PPV_ARGS(&m_pso)))) {
-            LogError("CreateGraphicsPipelineState failed");
-            return false;
-        }
-        return true;
+        const auto psod = MakeGraphicsPsoDesc(m_rootSig.Get(),
+            CD3DX12_SHADER_BYTECODE(vs.Get()), CD3DX12_SHADER_BYTECODE(ps.Get()),
+            layout, _countof(layout));
+        return CreateGraphicsPsoFromDesc(psod, m_pso);
     }
 
     // 每顶点缓冲：以原点为中心的小三角形（颜色由实例数据提供）
@@ -134,14 +99,7 @@ private:
             { {  0,  s, 0.0f } }, // 上方
             { {  s, -s, 0.0f } }, // 右下（CW 绕序）
         };
-        if (!CreateUploadBuffer(vertices, sizeof(vertices), m_vb)) {
-            return false;
-        }
-
-        m_vbView.BufferLocation = m_vb->GetGPUVirtualAddress();
-        m_vbView.SizeInBytes    = sizeof(vertices);
-        m_vbView.StrideInBytes  = sizeof(Vertex);
-        return true;
+        return CreateUploadVertexBuffer(vertices, sizeof(vertices), sizeof(Vertex), m_vb, m_vbView);
     }
 
     // 实例数据（StructuredBuffer）：默认堆 + 上传拷贝 + SRV
@@ -169,18 +127,10 @@ private:
             data[i].color[3] = 1.0f;
         }
 
-        // StructuredBuffer 必须在默认堆（可被 SRV 读取），数据经上传堆拷贝进去
-        const UINT64 size = sizeof(data);
-        const auto heapProps = CD3DX12_HEAP_PROPERTIES(D3D12_HEAP_TYPE_DEFAULT);
-        const auto resDesc   = CD3DX12_RESOURCE_DESC::Buffer(size);
-        if (FAILED(m_device->CreateCommittedResource(&heapProps, D3D12_HEAP_FLAG_NONE, &resDesc,
-                D3D12_RESOURCE_STATE_COPY_DEST, nullptr, IID_PPV_ARGS(&m_instanceBuffer)))) {
-            LogError("CreateCommittedResource (instance buffer) failed");
-            return false;
-        }
-        // 拷贝 + 状态转换 COPY_DEST -> NON_PIXEL_SHADER_RESOURCE（VS 读）
-        if (!UploadBufferData(data, size, m_instanceBuffer.Get(),
-                              D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE)) {
+        // StructuredBuffer 必须在默认堆（可被 SRV 读取）；上传拷贝 + 状态转换
+        // COPY_DEST -> NON_PIXEL_SHADER_RESOURCE（VS 读）
+        if (!CreateDefaultBuffer(data, sizeof(data), D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE,
+                                 m_instanceBuffer)) {
             return false;
         }
 

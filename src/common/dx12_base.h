@@ -34,9 +34,31 @@ protected:
     // 带 HRESULT 的错误输出：弹窗 + 写入 exe 旁的 error.log（方便无头排查）
     static void LogErrorHr(const char* msg, HRESULT hr);
     bool CreateUploadBuffer(const void* data, UINT64 sizeInBytes, ComPtr<ID3D12Resource>& out);
+    // 上传堆顶点缓冲 + 顶点缓冲视图（小数据，创建时写入）
+    bool CreateUploadVertexBuffer(const void* data, UINT sizeInBytes, UINT stride,
+                                  ComPtr<ID3D12Resource>& outResource, D3D12_VERTEX_BUFFER_VIEW& outView);
+    // 默认堆缓冲：创建 + 上传拷贝 + 转换到 destState（仅初始化阶段可用）
+    bool CreateDefaultBuffer(const void* data, UINT64 sizeInBytes, D3D12_RESOURCE_STATES destState,
+                             ComPtr<ID3D12Resource>& out,
+                             D3D12_RESOURCE_FLAGS flags = D3D12_RESOURCE_FLAG_NONE);
     // 初始化阶段：数据拷贝到默认堆资源并转换到目标状态（阻塞等待 GPU 完成）
     bool UploadBufferData(const void* data, UINT64 sizeInBytes,
                           ID3D12Resource* destResource, D3D12_RESOURCE_STATES destState);
+    bool CreateDescriptorHeap(D3D12_DESCRIPTOR_HEAP_TYPE type, UINT numDescriptors,
+                              bool shaderVisible, ComPtr<ID3D12DescriptorHeap>& out);
+    // 序列化并创建根签名
+    bool CreateRootSignatureFromDesc(const D3D12_ROOT_SIGNATURE_DESC& desc,
+                                     ComPtr<ID3D12RootSignature>& out);
+    // 图形 PSO 默认描述：默认 blend/rasterizer、无深度/模板、单 R8G8B8A8_UNORM RT、TRIANGLE 拓扑
+    D3D12_GRAPHICS_PIPELINE_STATE_DESC MakeGraphicsPsoDesc(
+        ID3D12RootSignature* rootSig, D3D12_SHADER_BYTECODE vs, D3D12_SHADER_BYTECODE ps,
+        const D3D12_INPUT_ELEMENT_DESC* inputLayout, UINT numInputElements);
+    bool CreateGraphicsPsoFromDesc(const D3D12_GRAPHICS_PIPELINE_STATE_DESC& desc,
+                                   ComPtr<ID3D12PipelineState>& out);
+    bool CreateComputePsoFromDesc(ID3D12RootSignature* rootSig, D3D12_SHADER_BYTECODE cs,
+                                  ComPtr<ID3D12PipelineState>& out);
+    static void TransitionResource(ID3D12GraphicsCommandList* cmdList, ID3D12Resource* resource,
+                                   D3D12_RESOURCE_STATES before, D3D12_RESOURCE_STATES after);
     void WaitForGpu();
     D3D12_CPU_DESCRIPTOR_HANDLE RtvHandle(UINT index) const;
 

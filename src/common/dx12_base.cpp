@@ -373,6 +373,119 @@ bool D3D12Base::CreateUploadBuffer(const void* data, UINT64 sizeInBytes, ComPtr<
     return true;
 }
 
+bool D3D12Base::CreateUploadVertexBuffer(const void* data, UINT sizeInBytes, UINT stride,
+                                         ComPtr<ID3D12Resource>& outResource,
+                                         D3D12_VERTEX_BUFFER_VIEW& outView) {
+    if (!CreateUploadBuffer(data, sizeInBytes, outResource)) {
+        return false;
+    }
+    outView.BufferLocation = outResource->GetGPUVirtualAddress();
+    outView.SizeInBytes    = sizeInBytes;
+    outView.StrideInBytes  = stride;
+    return true;
+}
+
+// 默认堆缓冲：创建（初始 COPY_DEST）→ 上传拷贝 → 转到 destState。
+// 仅用于初始化阶段（UploadBufferData 会阻塞等待 GPU）
+bool D3D12Base::CreateDefaultBuffer(const void* data, UINT64 sizeInBytes, D3D12_RESOURCE_STATES destState,
+                                    ComPtr<ID3D12Resource>& out, D3D12_RESOURCE_FLAGS flags) {
+    const auto heapProps = CD3DX12_HEAP_PROPERTIES(D3D12_HEAP_TYPE_DEFAULT);
+    const auto resDesc   = CD3DX12_RESOURCE_DESC::Buffer(sizeInBytes, flags);
+    HRESULT hr = m_device->CreateCommittedResource(&heapProps, D3D12_HEAP_FLAG_NONE, &resDesc,
+            D3D12_RESOURCE_STATE_COPY_DEST, nullptr, IID_PPV_ARGS(&out));
+    if (FAILED(hr)) {
+        LogErrorHr("CreateCommittedResource (default buffer) failed", hr);
+        return false;
+    }
+    return UploadBufferData(data, sizeInBytes, out.Get(), destState);
+}
+
+bool D3D12Base::CreateDescriptorHeap(D3D12_DESCRIPTOR_HEAP_TYPE type, UINT numDescriptors,
+                                     bool shaderVisible, ComPtr<ID3D12DescriptorHeap>& out) {
+    D3D12_DESCRIPTOR_HEAP_DESC hd = {};
+    hd.NumDescriptors = numDescriptors;
+    hd.Type           = type;
+    hd.Flags          = shaderVisible ? D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE
+                                      : D3D12_DESCRIPTOR_HEAP_FLAG_NONE;
+    HRESULT hr = m_device->CreateDescriptorHeap(&hd, IID_PPV_ARGS(&out));
+    if (FAILED(hr)) {
+        LogErrorHr("CreateDescriptorHeap failed", hr);
+        return false;
+    }
+    return true;
+}
+
+// 序列化 + 创建根签名
+bool D3D12Base::CreateRootSignatureFromDesc(const D3D12_ROOT_SIGNATURE_DESC& desc,
+                                            ComPtr<ID3D12RootSignature>& out) {
+    ComPtr<ID3DBlob> signature, error;
+    HRESULT hr = D3D12SerializeRootSignature(&desc, D3D_ROOT_SIGNATURE_VERSION_1_0, &signature, &error);
+    if (FAILED(hr)) {
+        if (error) {
+            LogError(static_cast<const char*>(error->GetBufferPointer()));
+        } else {
+            LogErrorHr("D3D12SerializeRootSignature failed", hr);
+        }
+        return false;
+    }
+    hr = m_device->CreateRootSignature(0, signature->GetBufferPointer(), signature->GetBufferSize(),
+                                       IID_PPV_ARGS(&out));
+    if (FAILED(hr)) {
+        LogErrorHr("CreateRootSignature failed", hr);
+        return false;
+    }
+    return true;
+}
+
+D3D12_GRAPHICS_PIPELINE_STATE_DESC D3D12Base::MakeGraphicsPsoDesc(
+        ID3D12RootSignature* rootSig, D3D12_SHADER_BYTECODE vs, D3D12_SHADER_BYTECODE ps,
+        const D3D12_INPUT_ELEMENT_DESC* inputLayout, UINT numInputElements) {
+    D3D12_GRAPHICS_PIPELINE_STATE_DESC desc = {};
+    desc.pRootSignature = rootSig;
+    desc.VS             = vs;
+    desc.PS             = ps;
+    desc.BlendState     = CD3DX12_BLEND_DESC(D3D12_DEFAULT);
+    desc.SampleMask     = UINT_MAX;
+    desc.RasterizerState = CD3DX12_RASTERIZER_DESC(D3D12_DEFAULT);
+    desc.DepthStencilState.DepthEnable   = FALSE;
+    desc.DepthStencilState.StencilEnable = FALSE;
+    desc.InputLayout      = { inputLayout, numInputElements };
+    desc.PrimitiveTopologyType = D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;
+    desc.NumRenderTargets = 1;
+    desc.RTVFormats[0]    = DXGI_FORMAT_R8G8B8A8_UNORM;
+    desc.SampleDesc       = { 1, 0 };
+    return desc;
+}
+
+bool D3D12Base::CreateGraphicsPsoFromDesc(const D3D12_GRAPHICS_PIPELINE_STATE_DESC& desc,
+                                          ComPtr<ID3D12PipelineState>& out) {
+    HRESULT hr = m_device->CreateGraphicsPipelineState(&desc, IID_PPV_ARGS(&out));
+    if (FAILED(hr)) {
+        LogErrorHr("CreateGraphicsPipelineState failed", hr);
+        return false;
+    }
+    return true;
+}
+
+bool D3D12Base::CreateComputePsoFromDesc(ID3D12RootSignature* rootSig, D3D12_SHADER_BYTECODE cs,
+                                         ComPtr<ID3D12PipelineState>& out) {
+    D3D12_COMPUTE_PIPELINE_STATE_DESC desc = {};
+    desc.pRootSignature = rootSig;
+    desc.CS             = cs;
+    HRESULT hr = m_device->CreateComputePipelineState(&desc, IID_PPV_ARGS(&out));
+    if (FAILED(hr)) {
+        LogErrorHr("CreateComputePipelineState failed", hr);
+        return false;
+    }
+    return true;
+}
+
+void D3D12Base::TransitionResource(ID3D12GraphicsCommandList* cmdList, ID3D12Resource* resource,
+                                   D3D12_RESOURCE_STATES before, D3D12_RESOURCE_STATES after) {
+    const auto barrier = CD3DX12_RESOURCE_BARRIER::Transition(resource, before, after);
+    cmdList->ResourceBarrier(1, &barrier);
+}
+
 // 把数据通过上传堆拷贝到默认堆资源，并转换到目标状态。
 // 仅用于初始化阶段（GPU 空闲时），结束后阻塞等待 GPU 完成
 bool D3D12Base::UploadBufferData(const void* data, UINT64 sizeInBytes,
