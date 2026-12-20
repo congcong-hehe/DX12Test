@@ -53,7 +53,7 @@ public:
     }
 
 private:
-    // 静态画面（不旋转），MVP = 透视 × 视图
+    // MVP = 透视 × 视图
     void UpdateMvp() {
         const float aspect = (float)m_width / (float)m_height;
         const auto proj = XMMatrixPerspectiveFovLH(XMConvertToRadians(60.0f), aspect, 0.1f, 100.0f);
@@ -147,7 +147,7 @@ private:
     ComPtr<ID3D12RootSignature> m_rootSig;
     ComPtr<ID3D12PipelineState> m_pso;   // VS/HS/DS/PS 完整 tessellation 管线
     ComPtr<ID3D12Resource> m_vb;         // 16 控制点
-    ComPtr<ID3D12Resource> m_cb;         // MVP（静态画面，窗口缩放时更新宽高比）
+    ComPtr<ID3D12Resource> m_cb;         // MVP（窗口缩放时更新宽高比）
     D3D12_VERTEX_BUFFER_VIEW m_vbView{};
 };
 
