@@ -7,7 +7,7 @@
 依赖 VS 2022（C++ 桌面开发）+ Windows SDK（本机 10.0.22000），第三方头文件走 submodule：
 
 ```bash
-git clone --recursive git@github.com:congcong-hehe/DX12test.git
+git clone --recursive git@github.com:congcong-hehe/DX12Test.git
 # 已 clone 过但没带 --recursive：
 git submodule update --init --recursive
 

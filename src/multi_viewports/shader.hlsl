@@ -46,8 +46,10 @@ VSOutput VSMain(VSInput input) {
     VSOutput o;
     o.pos  = mul(float4(input.pos, 1.0), g_mvp[input.pane]); // this pane's camera
     o.pane = input.pane;
-    const float3 L = normalize(float3(0.35, 0.75, 0.55));
-    const float shade = 0.55 + 0.45 * saturate(dot(input.nrm, L)); // top face is brightest
+    const float3 L = normalize(float3(0.7, 1.0, 0.25));
+    // Remap N·L from [-1,1] to [0,1]: avoids two visible faces landing on the
+    // same (clamped) shade, which would hide their shared edge.
+    const float shade = 0.55 + 0.45 * (dot(input.nrm, L) * 0.5 + 0.5); // top face is brightest
     o.color = kTint[input.pane] * shade;
     return o;
 }
