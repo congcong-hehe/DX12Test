@@ -21,14 +21,9 @@ cmake --build build --config Debug
 
 ## Plan
 
+**管线与绑定**
 - [x] [Triangle](src/triangle) — 最小绘制流程
 - [x] [DrawInstanced](src/draw_instanced) — 硬件实例化（StructuredBuffer + SV_InstanceID）
-- [x] [ExecuteIndirect](src/execute_indirect) — 间接绘制 + Compute Shader 剔除
-- [x] Tessellation
-  - [x] [BezierSurface](src/tess_bezier_surface) — 双三次贝塞尔曲面细分
-- [x] [MultiViewports](src/multi_viewports) — 一次 draw call 画 2×2 多视口
-
-**管线与绑定**
 - [ ] Index buffer
 - [ ] Depth / stencil
 - [ ] Blend / alpha blending
@@ -36,6 +31,8 @@ cmake --build build --config Debug
 - [ ] MSAA
 - [ ] Root signature（root constants / root descriptor / static sampler）
 - [ ] Descriptor heap / bindless（SM6.6 dynamic resources）
+- [x] Tessellation
+  - [x] [BezierSurface](src/tess_bezier_surface) — 双三次贝塞尔曲面细分
 - [ ] Geometry Shader
 - [ ] Stream out
 - [ ] Mesh Shader
@@ -53,6 +50,7 @@ cmake --build build --config Debug
 - [ ] Sparse / tiled resources
 
 **计算与同步**
+- [x] [ExecuteIndirect](src/execute_indirect) — 间接绘制 + Compute Shader 剔除
 - [ ] Compute Shader
 - [ ] Predication
 - [ ] Wave intrinsics
@@ -62,6 +60,7 @@ cmake --build build --config Debug
 - [ ] Enhanced barrier
 
 **光栅与高级特性**
+- [x] [MultiViewports](src/multi_viewports) — 一次 draw call 画 2×2 多视口
 - [ ] Render passes
 - [ ] Variable rate shading
 - [ ] Sampler feedback
