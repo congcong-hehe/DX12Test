@@ -6,12 +6,13 @@
 #include <directx/d3dx12.h>
 #include <dxgi1_5.h>
 #include <wrl/client.h>
+#include <chrono>
 #include <cstdint>
 
 using Microsoft::WRL::ComPtr;
 
 // D3D12 测试基类：封装设备/交换链/RTV/命令对象/围栏/窗口循环
-// 每个 case 子类化，只需实现 CreateContent / RecordContent / OnResizeContent
+// 每个 case 子类化，只需实现 CreateContent / RecordContent，按需实现 UpdateContent / OnResizeContent
 class D3D12Base {
 public:
     static constexpr UINT kFrameCount = 2;   // 双缓冲
@@ -23,6 +24,7 @@ public:
 protected:
     // ---- 子类接口 ----
     virtual bool CreateContent() = 0;                    // 创建根签名/PSO/资源
+    virtual void UpdateContent(float deltaTime) {}       // 每帧更新（RecordContent 之前调用，单位秒）
     virtual void RecordContent(ID3D12GraphicsCommandList* cmdList) = 0; // 记录绘制命令
     virtual void OnResizeContent(uint32_t width, uint32_t height) {}
 
@@ -47,9 +49,12 @@ protected:
     bool CreateDefaultBuffer(const void* data, UINT64 sizeInBytes, D3D12_RESOURCE_STATES destState,
                              ComPtr<ID3D12Resource>& out,
                              D3D12_RESOURCE_FLAGS flags = D3D12_RESOURCE_FLAG_NONE);
-    // 初始化阶段：数据拷贝到默认堆资源并转换到目标状态（阻塞等待 GPU 完成）
+    // 初始化阶段：数据拷贝到默认堆资源并转换到目标状态（复用主命令列表并阻塞等待 GPU 完成，
+    // 只适合初始化用；运行时每帧上传请用上传堆 + Map）
     bool UploadBufferData(const void* data, UINT64 sizeInBytes,
                           ID3D12Resource* destResource, D3D12_RESOURCE_STATES destState);
+    // 创建指定类型的命令队列（默认已经有一个 DIRECT 队列 m_cmdQueue，做 async compute / copy queue 时可再建）
+    bool CreateCommandQueue(D3D12_COMMAND_LIST_TYPE type, ComPtr<ID3D12CommandQueue>& out);
     bool CreateDescriptorHeap(D3D12_DESCRIPTOR_HEAP_TYPE type, UINT numDescriptors,
                               bool shaderVisible, ComPtr<ID3D12DescriptorHeap>& out);
     // 序列化并创建根签名
@@ -106,4 +111,5 @@ private:
     HWND m_hwnd = nullptr;
     ComPtr<IDXGIFactory5> m_factory;
     BOOL m_allowTearing = FALSE;
+    std::chrono::steady_clock::time_point m_lastUpdateTime{};
 };

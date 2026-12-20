@@ -78,6 +78,7 @@ bool D3D12Base::Init(HWND hwnd, uint32_t width, uint32_t height) {
 
     m_viewport = { 0.0f, 0.0f, (float)width, (float)height, 0.0f, 1.0f };
     m_scissor  = { 0, 0, (LONG)width, (LONG)height };
+    m_lastUpdateTime = std::chrono::steady_clock::now();
     return CreateContent();
 }
 
@@ -124,11 +125,16 @@ bool D3D12Base::CreateDevice() {
         }
     }
 
+    return CreateCommandQueue(D3D12_COMMAND_LIST_TYPE_DIRECT, m_cmdQueue);
+}
+
+bool D3D12Base::CreateCommandQueue(D3D12_COMMAND_LIST_TYPE type, ComPtr<ID3D12CommandQueue>& out) {
     D3D12_COMMAND_QUEUE_DESC qd = {};
-    qd.Type  = D3D12_COMMAND_LIST_TYPE_DIRECT;
+    qd.Type  = type;
     qd.Flags = D3D12_COMMAND_QUEUE_FLAG_NONE;
-    if (FAILED(m_device->CreateCommandQueue(&qd, IID_PPV_ARGS(&m_cmdQueue)))) {
-        LogError("CreateCommandQueue failed");
+    HRESULT hr = m_device->CreateCommandQueue(&qd, IID_PPV_ARGS(&out));
+    if (FAILED(hr)) {
+        LogErrorHr("CreateCommandQueue failed", hr);
         return false;
     }
     return true;
@@ -272,6 +278,12 @@ void D3D12Base::Render() {
     D3D12_CPU_DESCRIPTOR_HANDLE rtv = RtvHandle(m_frameIndex);
     m_cmdList->OMSetRenderTargets(1, &rtv, FALSE, nullptr);
     m_cmdList->ClearRenderTargetView(rtv, m_clearColor, 0, nullptr);
+
+    // 每帧更新（时间 / 常量缓冲等），与命令录制分开
+    const auto now = std::chrono::steady_clock::now();
+    const float deltaTime = std::chrono::duration<float>(now - m_lastUpdateTime).count();
+    m_lastUpdateTime = now;
+    UpdateContent(deltaTime);
 
     // 子类绘制
     RecordContent(m_cmdList.Get());

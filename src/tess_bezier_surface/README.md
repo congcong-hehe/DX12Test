@@ -1,6 +1,6 @@
 # BezierSurface
 
-一个 4×4 控制点的双三次贝塞尔曲面，硬件细分 + 透视旋转投影，棋盘格展示曲面弯曲。ESC 退出。
+一个 4×4 控制点的双三次贝塞尔曲面，硬件细分 + 透视投影，棋盘格展示曲面弯曲。ESC 退出。
 
 ## 技术介绍：硬件曲面细分（tessellation）+ 双三次贝塞尔曲面
 
@@ -30,7 +30,7 @@ B 是三次 Bernstein 基：`B(t) = ((1−t)³, 3t(1−t)², 3t²(1−t), t³)`�
 
 - **数据**：16 个控制点（x,z ∈ [−1.5, 1.5] 网格，中间 2×2 隆起成圆顶），一个 quad patch，一次 `DrawInstanced(16, 1)` 画完
 - **HS**：常量细分因子 16（每条边 + 内部；**注意 `SV_TessFactor` 必须是数组**——quad 是 `float[4]` 边因子 + `float[2]` 内部因子，写 float4/float2 向量编译报 X4555），控制点 pass-through
-- **DS**：对域点 (u,v) 做 Bernstein 求值（16 控制点加权和）→ 模型空间位置 → 乘 MVP（每帧更新的透视 × LookAt × 绕 Y 旋转；行向量约定 `v·model·view·proj`，上传前转置为 HLSL 列主序）
+- **DS**：对域点 (u,v) 做 Bernstein 求值（16 控制点加权和）→ 模型空间位置 → 乘 MVP（透视 × LookAt；行向量约定 `v·view·proj`，上传前转置为 HLSL 列主序）
 - **PS 的颜色**：DS 不算颜色，只把 uv 原样传出（`o.uv = uv`）；光栅化对每个像素做 uv 的重心插值，PS 按 `floor(uv×8)` 的格号奇偶取色：`frac((cell.x + cell.y) * 0.5) < 0.5` → 亮/暗。例：像素插值后 uv = (0.31, 0.77) → cell = (2, 6) → 2+6 = 8 偶数 → 亮格；相邻格奇偶翻转 → 8×8 棋盘格
 - **为什么棋盘格能看出曲面**：格子贴的是**参数空间**，uv→屏幕的映射被曲面弯曲 + 透视扭曲——格子变形就是曲面的形状，不需要光照
 - **winding**：tessellator 输出域空间 CCW（`triangle_ccw`），视口 y 翻转后成屏幕 CW = D3D12 默认正面（`FrontCounterClockwise = FALSE`），默认 BACK 剔除正常

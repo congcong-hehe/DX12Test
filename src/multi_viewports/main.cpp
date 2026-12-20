@@ -57,10 +57,12 @@ public:
         return CreateGpuBuffers();
     }
 
-    void RecordContent(ID3D12GraphicsCommandList* cmdList) override {
+    void UpdateContent(float) override {
         UpdatePanes();    // 视口/剪刀矩形（窗口可缩放）
         UpdateCameras();  // 4 个 pane 的 MVP
+    }
 
+    void RecordContent(ID3D12GraphicsCommandList* cmdList) override {
         cmdList->SetGraphicsRootSignature(m_rootSig.Get());
         cmdList->SetGraphicsRootConstantBufferView(0, m_cb->GetGPUVirtualAddress());
         cmdList->SetPipelineState(m_pso.Get());

@@ -14,19 +14,19 @@ using namespace DirectX;
 //
 //   HS：细分因子 16（只控制网格密度——tessellator 的 (u,v) 拓扑，
 //       曲面形状完全由 DS 的贝塞尔公式决定，因子再大形状不变）
-//   DS：Bernstein 基求值 → 模型空间位置 → 乘 MVP（透视投影 + 绕 Y 旋转）
+//   DS：Bernstein 基求值 → 模型空间位置 → 乘 MVP（透视投影）
 //   PS：棋盘格（按 uv 参数化 8x8）——曲面弯曲把棋盘拉变形，直接展示曲面的
-//       参数化映射；旋转动画 + 透视让人看清 3D 形状（投影的效果）
+//       参数化映射；透视让人看清 3D 形状（投影的效果）
 //
 // 关键 API：quad patch（D3D_PRIMITIVE_TOPOLOGY_16_CONTROL_POINT_PATCHLIST +
 //          [domain("quad")]，SV_TessFactor 是 float4 边因子 + float2 内部因子）、
-//          CBV root 参数（MVP 每帧更新）、DirectXMath（XMMatrix*LH）
+//          CBV root 参数（MVP）、DirectXMath（XMMatrix*LH）
 // ---------------------------------------------------------------------------
 
 // 4x4 控制点，只存位置（12 字节，与 input layout 匹配）
 struct CtrlPoint { float pos[3]; };
 
-// MVP 常量缓冲（每帧重写旋转角）
+// MVP 常量缓冲（窗口缩放时宽高比会变，需更新）
 struct FrameCB { float mvp[16]; };
 
 class TessBezierSurfaceApp : public D3D12Base {
@@ -39,9 +39,11 @@ public:
         return CreateGpuBuffers();
     }
 
-    void RecordContent(ID3D12GraphicsCommandList* cmdList) override {
+    void UpdateContent(float) override {
         UpdateMvp();
+    }
 
+    void RecordContent(ID3D12GraphicsCommandList* cmdList) override {
         cmdList->SetGraphicsRootSignature(m_rootSig.Get());
         cmdList->SetGraphicsRootConstantBufferView(0, m_cb->GetGPUVirtualAddress());
         cmdList->SetPipelineState(m_pso.Get());
@@ -51,18 +53,15 @@ public:
     }
 
 private:
-    // 每帧：绕 Y 轴旋转，MVP = 透视 × 视图 × 模型
+    // 静态画面（不旋转），MVP = 透视 × 视图
     void UpdateMvp() {
-        m_angle += 0.02f; // 约 1.1°/帧，一圈约 5 秒
-
         const float aspect = (float)m_width / (float)m_height;
         const auto proj = XMMatrixPerspectiveFovLH(XMConvertToRadians(60.0f), aspect, 0.1f, 100.0f);
         const auto view = XMMatrixLookAtLH(XMVectorSet(0.0f, 3.0f, 7.0f, 1.0f), // 眼睛
                                            XMVectorSet(0.0f, 0.4f, 0.0f, 1.0f), // 看向原点上方
                                            XMVectorSet(0.0f, 1.0f, 0.0f, 0.0f));
-        const auto model = XMMatrixRotationY(m_angle);
-        // 行向量约定：v·model·view·proj（模型→世界→相机→裁剪）；上传前转置为 HLSL 列主序
-        const auto mvp = XMMatrixTranspose(model * view * proj);
+        // 行向量约定：v·view·proj（模型→世界→相机→裁剪）；上传前转置为 HLSL 列主序
+        const auto mvp = XMMatrixTranspose(view * proj);
 
         FrameCB cb;
         std::memcpy(cb.mvp, &mvp, sizeof(cb.mvp));
@@ -148,9 +147,8 @@ private:
     ComPtr<ID3D12RootSignature> m_rootSig;
     ComPtr<ID3D12PipelineState> m_pso;   // VS/HS/DS/PS 完整 tessellation 管线
     ComPtr<ID3D12Resource> m_vb;         // 16 控制点
-    ComPtr<ID3D12Resource> m_cb;         // MVP（每帧更新）
+    ComPtr<ID3D12Resource> m_cb;         // MVP（静态画面，窗口缩放时更新宽高比）
     D3D12_VERTEX_BUFFER_VIEW m_vbView{};
-    float m_angle = 0.0f;
 };
 
 int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE, LPSTR, int) {
