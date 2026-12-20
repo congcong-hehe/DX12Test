@@ -39,7 +39,8 @@ if(NOT EXISTS "${DXC_BIN_DIR}/dxcompiler.dll" OR NOT EXISTS "${DXC_BIN_DIR}/dxil
 endif()
 
 # ---- 各 API 测试 case ----
-# 约定：src/<name>/main.cpp + shader.hlsl + README.md，shader 由 CMake 拷到 exe 旁，
+# 约定：目录名 snake_case，target（exe）名 PascalCase；
+# src/<dir>/main.cpp + shader.hlsl + README.md，shader 由 CMake 拷到 exe 旁，
 # 运行时用 DXC 加载（改 shader 无需重编译）
 function(dx12_test_case NAME DIR)
     add_executable(${NAME} WIN32 src/${DIR}/main.cpp)
@@ -58,5 +59,5 @@ endfunction()
 dx12_test_case(Triangle triangle)
 dx12_test_case(DrawInstanced draw_instanced)
 dx12_test_case(ExecuteIndirect execute_indirect)
-dx12_test_case(tess_bezier_surface tess_bezier_surface)
+dx12_test_case(BezierSurface tess_bezier_surface)
 dx12_test_case(MultiViewports multi_viewports)

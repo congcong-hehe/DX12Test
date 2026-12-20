@@ -89,10 +89,10 @@ private:
     }
 
     bool CreateGraphicsPso() {
-        ComPtr<IDxcBlob> vs = CompileShaderFile(L"tess_bezier_surface.hlsl", "VSMain", "vs_6_0");
-        ComPtr<IDxcBlob> hs = CompileShaderFile(L"tess_bezier_surface.hlsl", "HSMain", "hs_6_0");
-        ComPtr<IDxcBlob> ds = CompileShaderFile(L"tess_bezier_surface.hlsl", "DSMain", "ds_6_0");
-        ComPtr<IDxcBlob> ps = CompileShaderFile(L"tess_bezier_surface.hlsl", "PSMain", "ps_6_0");
+        ComPtr<IDxcBlob> vs = CompileShaderFile(L"BezierSurface.hlsl", "VSMain", "vs_6_0");
+        ComPtr<IDxcBlob> hs = CompileShaderFile(L"BezierSurface.hlsl", "HSMain", "hs_6_0");
+        ComPtr<IDxcBlob> ds = CompileShaderFile(L"BezierSurface.hlsl", "DSMain", "ds_6_0");
+        ComPtr<IDxcBlob> ps = CompileShaderFile(L"BezierSurface.hlsl", "PSMain", "ps_6_0");
         if (!vs || !hs || !ds || !ps) {
             return false;
         }

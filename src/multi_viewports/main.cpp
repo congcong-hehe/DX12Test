@@ -7,7 +7,7 @@
 using namespace DirectX;
 
 // ---------------------------------------------------------------------------
-// Viewports case：Multiple Viewports（多视口）——一次 draw call 画进多个屏幕区域。
+// MultiViewports case：Multiple Viewports（多视口）——一次 draw call 画进多个屏幕区域。
 //
 // 屏幕分成 2x2 四个 pane，每个 pane 绑一个视口 + 一个剪刀矩形，四条边各有一个
 // 相机（同一立方体绕 Y 四个方位）。四个 pane 的内容**只用一个 DrawInstanced

@@ -1,4 +1,4 @@
-# Viewports
+# MultiViewports
 
 屏幕分成 2x2 四个 pane，每个 pane 一个相机看同一个立方体，四个 pane 的内容由**一次 draw call** 画完。四个 pane 之间留背景色缝隙。ESC 退出，窗口可缩放。
 

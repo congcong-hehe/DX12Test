@@ -1,4 +1,4 @@
-# tess_bezier_surface
+# BezierSurface
 
 一个 4×4 控制点的双三次贝塞尔曲面，硬件细分 + 透视旋转投影，棋盘格展示曲面弯曲。ESC 退出。
 
